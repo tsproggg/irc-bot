@@ -8,6 +8,7 @@
 #include <arpa/inet.h>
 #include <expected>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <tuple>
@@ -84,9 +85,8 @@ public:
 
     [[nodiscard]] static bool is_valid_ipv4(const std::string& ip);
     [[nodiscard]] static ipv4_t ip_to_ipv4(const std::string& ip);
-    // [[nodiscard]] static ipv4_t domain_to_ip(std::string domain);
 
-    [[nodiscard]] static bool resolve_hostname(const std::string& hostname, int port, sockaddr_in& out_addr);
+    [[nodiscard]] static std::optional<sockaddr_in> resolve_hostname(const std::string& hostname, port_t port);
 
     [[nodiscard]] static std::string_view stringify_receive_status(EReceiveStatus status) noexcept;
 

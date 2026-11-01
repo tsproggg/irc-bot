@@ -24,10 +24,12 @@ NetworkConnection::NetworkConnection(const ipv4_t ip, const port_t port)
 }
 
 NetworkConnection::NetworkConnection(const std::string& hostname, const port_t port) {
-    if (!resolve_hostname(hostname, port, address)) {
+    auto result = resolve_hostname(hostname, port);
+    if (!result.has_value()) {
         throw std::invalid_argument("Failed to resolve hostname");
     }
 
+    address = *result;
     init();
 }
 
@@ -310,8 +312,9 @@ ipv4_t NetworkConnection::ip_to_ipv4(const std::string& ip) {
     return ipv4;
 }
 
-bool NetworkConnection::resolve_hostname(const std::string& hostname, const int port, sockaddr_in& out_addr) {
-    addrinfo hints{}, *res = nullptr;
+std::optional<sockaddr_in> NetworkConnection::resolve_hostname(const std::string& hostname, const port_t port) {
+    addrinfo hints{};
+    addrinfo* res = nullptr;
 
     // Configure hints for IPv4 TCP socket
     hints.ai_family = AF_INET;       // IPv4
@@ -323,15 +326,16 @@ bool NetworkConnection::resolve_hostname(const std::string& hostname, const int 
     int status = getaddrinfo(hostname.c_str(), port_str.c_str(), &hints, &res);
     if (status != 0) {
         std::cerr << "DNS lookup failed for " << hostname << ": " << gai_strerror(status) << std::endl;
-        return false;
+        return std::nullopt;
     }
 
     // Copy the first resolved address into our output structure
-    std::memcpy(&out_addr, res->ai_addr, sizeof(struct sockaddr_in));
+    sockaddr_in out_addr{};
+    std::memcpy(&out_addr, res->ai_addr, sizeof(sockaddr_in));
 
     // Clean up memory allocated by getaddrinfo
     freeaddrinfo(res);
-    return true;
+    return out_addr;
 }
 
 std::string_view NetworkConnection::stringify_receive_status(const EReceiveStatus status) noexcept {
