@@ -1,0 +1,9 @@
+//
+// Created by User on 28.10.2026.
+//
+
+#pragma once
+
+#define MINIMAL_RECEIVE_BUFFER_SIZE 4096
+#define DEFAULT_RECEIVE_BUFFER_SIZE 8192
+#define MAXIMUM_RECEIVE_BUFFER_SIZE 4194304
