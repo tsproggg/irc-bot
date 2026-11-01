@@ -10,4 +10,5 @@ add_executable(untitled main.cpp
         Public/Utils/SpanUtils.h
         Private/Utils/SpanUtils.cpp
         Private/Config.h
+        Public/Utils/TestHttpConnection.h
 )

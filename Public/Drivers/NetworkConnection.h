@@ -7,10 +7,10 @@
 
 #include <arpa/inet.h>
 #include <expected>
-#include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <system_error>
 #include <tuple>
 #include <vector>
 
@@ -83,6 +83,12 @@ public:
     receive_available_buffer(size_t default_buffer_size = DEFAULT_RECEIVE_BUFFER_SIZE,
                              size_t minimal_buffer_size = MINIMAL_RECEIVE_BUFFER_SIZE);
 
+    void wait_read_data() const;
+    void wait_non_blocking_send() const;
+
+    [[nodiscard]] bool data_available_to_read() const;
+    [[nodiscard]] bool non_blocking_send_available() const;
+
     [[nodiscard]] static bool is_valid_ipv4(const std::string& ip);
     [[nodiscard]] static ipv4_t ip_to_ipv4(const std::string& ip);
 
@@ -94,6 +100,8 @@ private:
     void init();
     void assert_can_read() const;
     void assert_can_send() const;
+
+    [[nodiscard]] bool poll_events(short poll_events, int timeout) const;
 
     [[nodiscard]] size_t socket_receive_buffer_max_size() const;
 };

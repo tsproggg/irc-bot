@@ -6,7 +6,7 @@
 
 #include <cstring>
 #include <iostream>
-#include <arpa/inet.h>
+#include <poll.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
 #include <stdexcept>
@@ -24,9 +24,9 @@ NetworkConnection::NetworkConnection(const ipv4_t ip, const port_t port)
 }
 
 NetworkConnection::NetworkConnection(const std::string& hostname, const port_t port) {
-    auto result = resolve_hostname(hostname, port);
+    const auto result = resolve_hostname(hostname, port);
     if (!result.has_value()) {
-        throw std::invalid_argument("Failed to resolve hostname");
+        throw std::invalid_argument("Failed to resolve hostname: " + hostname);
     }
 
     address = *result;
@@ -59,7 +59,7 @@ size_t NetworkConnection::get_maximum_receive_buffer_size() const {
 
 void NetworkConnection::start_connection() {
     if (!address.sin_family || !address.sin_port || !address.sin_addr.s_addr) {
-        address = (sockaddr_in) {
+        address = (sockaddr_in){
             .sin_family = AF_INET,
             .sin_port = htons(port),
             .sin_addr = {htonl(ip_address)},
@@ -106,12 +106,20 @@ void NetworkConnection::disconnect() noexcept {
     socket_fd = -1;
 }
 
-std::expected<void, std::pair<size_t, std::error_code>> NetworkConnection::send_data(
+std::expected<void, std::pair<size_t, std::error_code> > NetworkConnection::send_data(
     const std::span<const std::byte>& data, const bool non_blocking) const {
     assert_can_send();
 
     if (data.empty()) {
         throw std::invalid_argument("Data span is empty");
+    }
+
+    if (non_blocking && !non_blocking_send_available()) {
+        return std::unexpected<std::pair<size_t, std::error_code> >{
+            {
+                0, {EAGAIN, std::system_category()}
+            }
+        };
     }
 
     const ssize_t sent = send(
@@ -259,6 +267,48 @@ NetworkConnection::receive_available_buffer(const size_t default_buffer_size, co
     }
 }
 
+bool NetworkConnection::data_available_to_read() const {
+    try {
+        assert_can_read();
+    } catch (const std::runtime_error& e) {
+        return false;
+    }
+
+    return poll_events(POLLIN, 0);
+}
+
+bool NetworkConnection::non_blocking_send_available() const {
+    try {
+        assert_can_send();
+    } catch (const std::runtime_error& e) {
+        return false;
+    }
+
+    return poll_events(POLLOUT, 0);
+}
+
+void NetworkConnection::wait_read_data() const {
+    try {
+        assert_can_read();
+    } catch (const std::runtime_error& e) {
+        perror("Failed to wait for read data: read unavailable");
+        throw std::runtime_error(e.what());
+    }
+
+    poll_events(POLLIN, -1);
+}
+
+void NetworkConnection::wait_non_blocking_send() const {
+    try {
+        assert_can_send();
+    } catch (const std::runtime_error& e) {
+        perror("Failed to wait for non-blocking send: send unavailable");
+        throw std::runtime_error(e.what());
+    }
+
+    poll_events(POLLOUT, -1);
+}
+
 bool NetworkConnection::is_valid_ipv4(const std::string& ip) {
     try {
         ip_to_ipv4(ip);
@@ -317,7 +367,7 @@ std::optional<sockaddr_in> NetworkConnection::resolve_hostname(const std::string
     addrinfo* res = nullptr;
 
     // Configure hints for IPv4 TCP socket
-    hints.ai_family = AF_INET;       // IPv4
+    hints.ai_family = AF_INET; // IPv4
     hints.ai_socktype = SOCK_STREAM; // TCP
 
     const std::string port_str = std::to_string(port);
@@ -393,6 +443,23 @@ void NetworkConnection::assert_can_send() const {
     if (shutdown_type == EShutdownType::SEND || shutdown_type == EShutdownType::READ_SEND) {
         throw std::runtime_error("Sending on this connection is shutdown");
     }
+}
+
+bool NetworkConnection::poll_events(const short poll_events, const int timeout) const {
+    pollfd pfd{
+        .fd = socket_fd,
+        .events = poll_events,
+        .revents = 0
+    };
+
+    const int status = poll(&pfd, 1, timeout);
+
+    if (status == -1) {
+        perror("poll");
+        throw std::runtime_error("poll failed");
+    }
+
+    return status == 1 && (pfd.revents & poll_events);
 }
 
 size_t NetworkConnection::socket_receive_buffer_max_size() const {
