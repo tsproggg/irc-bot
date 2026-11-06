@@ -79,31 +79,31 @@ void NetworkConnection::shutdown_connection(EShutdownType type) noexcept {
     if (type == EShutdownType::NONE)
         return;
 
-    // already shutdown
-    if (shutdown_type == type || shutdown_type == EShutdownType::READ_SEND)
-        return;
+    auto current = shutdown_type.load();
+    EShutdownType next;
+    do {
+        if (current == type || current == EShutdownType::READ_SEND)
+            return;
 
-    // do shutdown
-    shutdown(socket_fd, static_cast<int>(type));
+        if ((current == EShutdownType::READ && type == EShutdownType::SEND)
+            || (current == EShutdownType::SEND && type == EShutdownType::READ))
+            next = EShutdownType::READ_SEND;
+        else
+            next = type;
+    } while (!shutdown_type.compare_exchange_weak(current, next));
 
-    // update shutdown type info
-    if ((shutdown_type == EShutdownType::READ && type == EShutdownType::SEND)
-        || (shutdown_type == EShutdownType::SEND && type == EShutdownType::READ))
-        shutdown_type = EShutdownType::READ_SEND;
-    else
-        shutdown_type = type;
-
-    // if both read and send are shutdown, disconnect
-    if (shutdown_type == EShutdownType::READ_SEND && connected) {
-        disconnect();
+    if (socket_fd >= 0) {
+        shutdown(socket_fd, static_cast<int>(type));
     }
 }
 
 void NetworkConnection::disconnect() noexcept {
     connected = false;
     shutdown_connection(EShutdownType::READ_SEND);
-    close(socket_fd);
-    socket_fd = -1;
+    if (socket_fd >= 0) {
+        close(socket_fd);
+        socket_fd = -1;
+    }
 }
 
 std::expected<void, std::pair<size_t, std::error_code> > NetworkConnection::send_data(
@@ -187,6 +187,10 @@ NetworkConnection::receive(std::span<std::byte>& buffer, const bool non_blocking
 
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
             return {0, EReceiveStatus::NO_DATA_AVAILABLE, {}};
+        }
+
+        if (errno == EINTR) {
+            return {0, EReceiveStatus::CONTINUE_RECEIVE, {}};
         }
 
         perror("recv");

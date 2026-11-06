@@ -6,6 +6,7 @@
 #pragma once
 
 #include <arpa/inet.h>
+#include <atomic>
 #include <expected>
 #include <optional>
 #include <span>
@@ -37,8 +38,8 @@ public:
 private:
     ipv4_t ip_address{};
     port_t port{};
-    bool connected = false;
-    EShutdownType shutdown_type = EShutdownType::NONE;
+    std::atomic_bool connected = false;
+    std::atomic<EShutdownType> shutdown_type = EShutdownType::NONE;
 
     fd_t socket_fd = -1;
     size_t maximum_receive_buffer_size = MAXIMUM_RECEIVE_BUFFER_SIZE;
